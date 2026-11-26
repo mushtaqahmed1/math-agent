@@ -76,35 +76,47 @@ def _require(name: str) -> str:
 # NVIDIA retires free models often, so try these in order and use the first one
 # that NVIDIA currently serves. NVIDIA_MODEL (if set) is tried first.
 PREFERRED_MODELS = [
-    "nvidia/nemotron-3-super-120b-a12b",
+    "deepseek-ai/deepseek-v3.2",
+    "z-ai/glm-4.7",
     "mistralai/mistral-nemotron",
-    "nvidia/nemotron-3-nano-30b-a3b",
     "nvidia/nemotron-3.5-bolt-e4b",
+    "nvidia/nemotron-3-nano-30b-a3b",
+    "qwen/qwen3-next-80b-a3b-instruct",
 ]
 
 log = logging.getLogger("math_agent")
 logging.basicConfig(level=logging.INFO)
 
 
-def choose_model(api_key: str) -> str:
-    candidates = [m for m in [os.getenv("NVIDIA_MODEL")] + PREFERRED_MODELS if m]
+def _make_llm(model: str, api_key: str) -> ChatNVIDIA:
+    return ChatNVIDIA(model=model, api_key=api_key, temperature=0, max_tokens=1024)
+
+
+def _works_with_tools(model: str, api_key: str) -> bool:
+    """Send one tiny request and check the model is alive AND returns a tool call.
+    NVIDIA's model list still includes retired models, so a real call is the only reliable test."""
     try:
-        live = {m.id for m in ChatNVIDIA.get_available_models(api_key=api_key)}
-    except Exception as e:  # listing failed; fall back to the first candidate
-        log.warning("Could not list NVIDIA models (%s); using %s", e, candidates[0])
-        return candidates[0]
-    for model in candidates:
-        if model in live:
-            return model
-    log.warning("None of %s is live on NVIDIA; trying %s anyway", candidates, candidates[0])
-    return candidates[0]
+        reply = _make_llm(model, api_key).bind_tools(TOOLS).invoke("Use the add tool to add 1 and 2.")
+    except Exception as e:  # 404 unknown, 410 retired, 429 rate limit, ...
+        log.info("Model %s unavailable: %s", model, str(e).splitlines()[0][:150])
+        return False
+    if not getattr(reply, "tool_calls", None):
+        log.info("Model %s answered without calling a tool; skipping", model)
+        return False
+    return True
 
 
 def build_llm() -> ChatNVIDIA:
     api_key = _require("NVIDIA_API_KEY")
-    model = choose_model(api_key)
-    log.info("Using NVIDIA model: %s", model)
-    return ChatNVIDIA(model=model, api_key=api_key, temperature=0, max_tokens=1024)
+    candidates = [m for m in [os.getenv("NVIDIA_MODEL")] + PREFERRED_MODELS if m]
+    for model in dict.fromkeys(candidates):  # keeps order, drops duplicates
+        if _works_with_tools(model, api_key):
+            log.info("Using NVIDIA model: %s", model)
+            return _make_llm(model, api_key)
+    raise RuntimeError(
+        f"None of these NVIDIA models is available with tool calling: {candidates}. "
+        "Pick a current model on build.nvidia.com and set NVIDIA_MODEL."
+    )
 
 
 # ---------- Agent ----------

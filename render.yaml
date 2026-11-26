@@ -10,7 +10,5 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.4
-      - key: NVIDIA_MODEL
-        value: nvidia/nemotron-3-super-120b-a12b
       - key: NVIDIA_API_KEY
         sync: false   # Render asks you for this secret when you create the Blueprint
