@@ -1,6 +1,6 @@
 # Math Agent: LangChain tool-calling agent on NVIDIA's free API, deployed on Render
 
-A LangChain agent that answers math questions in plain English. The model (Llama 3.3 70B by default) chooses a tool
+A LangChain agent that answers math questions in plain English. The model (NVIDIA Nemotron 3 Super by default) chooses a tool
 (add, subtract, multiply, divide, power), and Python does the arithmetic, so the model never
 guesses a number. FastAPI serves it as a web API with a small chat page, and Render hosts it.
 
@@ -62,8 +62,10 @@ Send the returned `thread_id` with the next question to keep the conversation.
 
 - **Free NVIDIA tier:** about 40 requests per minute, for development and demos (NVIDIA API
   Trial Terms). Each question uses 2 to 4 requests.
-- **Switching models:** set `NVIDIA_MODEL` in Render (no code change), for example
-  `ibm/granite-3.3-8b-instruct` (IBM Granite; marked deprecated by NVIDIA, so it may be removed) or `nvidia/nemotron-3-super-120b-a12b`. The model must support tool calling.
+- **Model choice:** NVIDIA retires free models regularly. At startup the app checks NVIDIA's live
+  model list and uses `NVIDIA_MODEL` if it is live, otherwise the first live model in
+  `PREFERRED_MODELS` (`math_agent.py`). The Render logs show `Using NVIDIA model: ...`.
+- **Self-test:** set `SELFTEST=1` in Render to ask one question at startup and log the answer.
 - **Free Render instances sleep** when idle; the first request after that takes up to a minute.
 - **Memory resets on restart** (`InMemorySaver` is in RAM).
 
@@ -74,4 +76,5 @@ Send the returned `thread_id` with the next question to keep the conversation.
 | `Missing environment variable NVIDIA_API_KEY` | Add it in `.env` or Render's Environment tab, then redeploy |
 | 401 / 403 from NVIDIA | Key is wrong or revoked; create a new one at build.nvidia.com |
 | 429 Too Many Requests | Free-tier rate limit; wait a minute |
-| Agent answers without using a tool | Try `NVIDIA_MODEL=nvidia/nemotron-3-super-120b-a12b` |
+| 410 Gone / model reached end of life | Set `NVIDIA_MODEL` to a live model from build.nvidia.com, or remove it so the app picks one |
+| Agent answers without using a tool | Try another tool-calling model via `NVIDIA_MODEL` |

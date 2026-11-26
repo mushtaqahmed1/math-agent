@@ -10,7 +10,9 @@ Optional:
     NVIDIA_MODEL     defaults to meta/llama-3.3-70b-instruct
 """
 
+import logging
 import os
+import re
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
@@ -71,13 +73,38 @@ def _require(name: str) -> str:
     return value
 
 
+# NVIDIA retires free models often, so try these in order and use the first one
+# that NVIDIA currently serves. NVIDIA_MODEL (if set) is tried first.
+PREFERRED_MODELS = [
+    "nvidia/nemotron-3-super-120b-a12b",
+    "mistralai/mistral-nemotron",
+    "nvidia/nemotron-3-nano-30b-a3b",
+    "nvidia/nemotron-3.5-bolt-e4b",
+]
+
+log = logging.getLogger("math_agent")
+logging.basicConfig(level=logging.INFO)
+
+
+def choose_model(api_key: str) -> str:
+    candidates = [m for m in [os.getenv("NVIDIA_MODEL")] + PREFERRED_MODELS if m]
+    try:
+        live = {m.id for m in ChatNVIDIA.get_available_models(api_key=api_key)}
+    except Exception as e:  # listing failed; fall back to the first candidate
+        log.warning("Could not list NVIDIA models (%s); using %s", e, candidates[0])
+        return candidates[0]
+    for model in candidates:
+        if model in live:
+            return model
+    log.warning("None of %s is live on NVIDIA; trying %s anyway", candidates, candidates[0])
+    return candidates[0]
+
+
 def build_llm() -> ChatNVIDIA:
-    return ChatNVIDIA(
-        model=os.getenv("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct"),
-        api_key=_require("NVIDIA_API_KEY"),
-        temperature=0,
-        max_tokens=500,
-    )
+    api_key = _require("NVIDIA_API_KEY")
+    model = choose_model(api_key)
+    log.info("Using NVIDIA model: %s", model)
+    return ChatNVIDIA(model=model, api_key=api_key, temperature=0, max_tokens=1024)
 
 
 # ---------- Agent ----------
@@ -107,7 +134,9 @@ def ask(question: str, thread_id: str = "default") -> str:
     """Send one question to the agent and return its final answer."""
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 20}
     result = get_agent().invoke({"messages": [{"role": "user", "content": question}]}, config)
-    return result["messages"][-1].content
+    answer = result["messages"][-1].content
+    # Reasoning models may include their thinking in <think> tags; show only the answer.
+    return re.sub(r"<think>.*?</think>", "", answer, flags=re.DOTALL).strip()
 
 
 # ---------- Local chat loop ----------
