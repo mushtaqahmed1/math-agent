@@ -1,0 +1,6 @@
+langchain==1.5.2
+langgraph==1.2.24
+langchain-nvidia-ai-endpoints==1.5.0
+python-dotenv==1.2.3
+fastapi==0.165.0
+uvicorn==0.54.0

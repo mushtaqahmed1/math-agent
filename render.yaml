@@ -1,0 +1,16 @@
+# Render Blueprint: New > Blueprint in the Render dashboard reads this file.
+services:
+  - type: web
+    name: math-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.4
+      - key: NVIDIA_MODEL
+        value: meta/llama-3.3-70b-instruct
+      - key: NVIDIA_API_KEY
+        sync: false   # Render asks you for this secret when you create the Blueprint
